@@ -24,10 +24,41 @@ public class NutLoosenManager : MonoBehaviour
     public AudioSource sfxSource;      // drag your AudioSource here (on this object)
     public AudioClip loosenSfx;        // drag your .wav/.mp3 here
     [Range(0f, 1f)] public float sfxVolume = 0.9f;
+    [Tooltip("Ignore retriggers while a sound is still playing")]
+    public bool exclusivePlayback = true;
+    [Tooltip("Minimum time between SFX plays (seconds)")]
+    public float minInterval = 0.12f;
+
+    float _lastPlayTime;
 
 
 
     private int currentIndex;
+
+    void PlayExclusive(AudioClip clip, float volume = 1f, float pitch = 1f)
+    {
+        if (!clip) return;
+        if (!sfxSource)
+        {
+            // build a safe 2D source on first use
+            sfxSource = gameObject.AddComponent<AudioSource>();
+            sfxSource.playOnAwake = false;
+            sfxSource.loop = false;
+            sfxSource.spatialBlend = 0f; // 2D
+        }
+
+        // throttle
+        if (Time.unscaledTime - _lastPlayTime < minInterval) return;
+
+        if (exclusivePlayback && sfxSource.isPlaying)
+            return; // ignore retrigger while current plays
+
+        sfxSource.pitch = Mathf.Clamp(pitch, 0.1f, 3f);
+        sfxSource.volume = Mathf.Clamp01(volume);
+        sfxSource.clip = clip;
+        sfxSource.Play();
+        _lastPlayTime = Time.unscaledTime;
+    }
 
     void Awake()
     {
@@ -69,10 +100,48 @@ public class NutLoosenManager : MonoBehaviour
             nuts[0].SetColor(activeColor);
             Debug.Log($"NutLoosenManager: initialized {nuts.Length} nuts. First is {nuts[0].name}");
         }
+
+        int firstUnloosenedIndex = 0;
+
+        for (int i = 0; i < nuts.Length; i++)
+        {
+            var n = nuts[i];
+
+            if (PitstopState.Instance && PitstopState.Instance.IsLoosened(n.name))
+            {
+                // 👇 NEW: finalize to the same end state as if they were removed in-game
+                n.ApplyRestoredLoosened(hideVisuals: true);
+                firstUnloosenedIndex = i + 1;
+            }
+            else
+            {
+                n.ResetLoosen();       // if you have it
+                n.SetColor(defaultColor);
+                // make sure they’re visible & clickable if they were hidden before
+                foreach (var r in n.GetComponentsInChildren<Renderer>(true))
+                    r.enabled = true;
+                if (n.TryGetComponent<Collider>(out var col)) col.enabled = true;
+                n.gameObject.layer = LayerMask.NameToLayer("Default");
+            }
+        }
+
+        currentIndex = Mathf.Clamp(firstUnloosenedIndex, 0, nuts.Length);
+        if (currentIndex < nuts.Length) nuts[currentIndex].SetColor(activeColor);
+        else onAllNutsLoosened?.Invoke();
+
     }
 
     public void TryLoosen(LugNut nut)
     {
+
+        // Block any calls until the spin finishes (if required)
+        if (nut.requiresSpin && !nut.spinComplete)
+        {
+            // Optional: play a "nope" sound or shake
+            Debug.Log("Wrong nut!");
+            return;
+        }
+
         if (nuts == null || nuts.Length == 0) return;
         if (currentIndex >= nuts.Length) return;
 
@@ -86,13 +155,16 @@ public class NutLoosenManager : MonoBehaviour
         // Loosen current
         nut.MarkLoosened();
         nut.SetColor(doneColor);
+        // already have: nut.MarkLoosened(); nut.SetColor(doneColor);
+        PitstopState.Instance?.MarkLoosened(nut.name);
+
 
         // Optional visual FX per nut
         nut.PlayLoosenFX();
 
         // ✅ Bullet-proof SFX every time (2D so distance doesn't mute it)
         if (loosenSfx != null)
-            PlayOneShot2D(loosenSfx, sfxVolume);
+            PlayExclusive(loosenSfx, sfxVolume);
 
         // Advance
         currentIndex++;
@@ -106,24 +178,4 @@ public class NutLoosenManager : MonoBehaviour
             onAllNutsLoosened?.Invoke();
         }
     }
-
-    // ---- helper: guaranteed one-shot that isn't distance-attenuated ----
-    void PlayOneShot2D(AudioClip clip, float volume)
-    {
-        if (clip == null) return;
-
-        var go = new GameObject("OneShotSFX_Nut");
-        DontDestroyOnLoad(go);                    // survive scene load momentarily if needed
-        var src = go.AddComponent<AudioSource>();
-        src.clip = clip;
-        src.volume = Mathf.Clamp01(volume);
-        src.spatialBlend = 0f;                    // 0 = 2D (no distance falloff)
-        src.playOnAwake = false;
-        src.loop = false;
-        src.Play();
-        Destroy(go, clip.length + 0.05f);         // clean up after playing
-    }
-
-
-
 }

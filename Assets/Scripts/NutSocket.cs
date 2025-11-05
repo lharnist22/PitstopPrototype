@@ -15,6 +15,21 @@ public class NutSocket : MonoBehaviour
     public float minIntensity = 0.5f;
     public float maxIntensity = 2.0f;
 
+    [HideInInspector] public bool isPlaced = false;
+
+    public void DisableClickIfAvailable()
+    {
+        if (TryGetComponent<Collider>(out var c))
+            c.enabled = false;
+    }
+
+    public void EnableClickIfAvailable()
+    {
+        if (TryGetComponent<Collider>(out var c))
+            c.enabled = true;
+    }
+
+
     void Awake()
     {
         rends = GetComponentsInChildren<Renderer>(true);
@@ -38,8 +53,16 @@ public class NutSocket : MonoBehaviour
     void OnMouseDown()
     {
         if (isDone) return;
+        if (isPlaced) return;
+
+        // If this socket uses spin-to-tighten, let that script handle placement.
+        if (GetComponent<SpinToTighten>() != null)
+            return;
+
+        // Otherwise allow click-to-place (legacy flow).
         manager?.TryPlaceAt(this);
     }
+
 
     // state + color
     Color _activeColor, _idleColor, _doneColor;

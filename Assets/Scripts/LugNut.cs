@@ -15,10 +15,17 @@ public class LugNut : MonoBehaviour
     [SerializeField] float exitSpeed = 3.5f;       // m/s during fly-off
     [SerializeField] float exitTime = 1.0f;        // seconds of fly-off before despawn
     [SerializeField] Vector3 extraExitBias = new Vector3(0, 0.6f, 0); // tilt upward
+    public bool requiresSpin = true;          // scene-wide toggle: this nut must be spun
+    [HideInInspector] public bool spinComplete = false;
 
     bool fxRunning = false;
 
     // Public API the manager will call
+
+    public void MarkSpinComplete()
+    {
+        spinComplete = true;
+    }
     public void PlayLoosenFX()
     {
         if (fxRunning) return;
@@ -38,13 +45,40 @@ public class LugNut : MonoBehaviour
         }
     }
 
+    // LugNut.cs
+    public void ApplyRestoredLoosened(bool hideVisuals = true)
+    {
+        // mark logic
+        MarkLoosened();
+        SetColor(Color.gray); // or your doneColor if you prefer
+
+        // stop any interaction
+        if (TryGetComponent<Collider>(out var col)) col.enabled = false;
+        gameObject.layer = LayerMask.NameToLayer("Ignore Raycast");
+
+        // hide visuals to match "already removed"
+        if (hideVisuals)
+        {
+            foreach (var r in GetComponentsInChildren<Renderer>(true))
+                r.enabled = false;
+            // Or, if your runtime removal literally destroys/deactivates:
+            // gameObject.SetActive(false);
+        }
+    }
+
     System.Collections.IEnumerator LoosenRoutine()
     {
         // Pick an exit direction biased by camera forward (looks nice)
         var cam = Camera.main;
         Vector3 dir = Vector3.up;
-        if (cam) dir = (cam.transform.forward + extraExitBias).normalized;
+        if (cam)
+        {
+            // direction FROM nut TO camera (outward)
+            dir = (cam.transform.position - transform.position).normalized;
 
+            // add an upward bias so it arcs slightly up
+            dir = (dir + extraExitBias).normalized;
+        }
         // 1) Rise + spin
         Vector3 start = transform.position;
         Vector3 target = start + Vector3.up * riseDistance;
@@ -144,7 +178,7 @@ public class LugNut : MonoBehaviour
     public void MarkLoosened() { isLoosened = true; }
     public void ResetLoosen() { isLoosened = false; }
 
-    void OnMouseDown()
+    /*void OnMouseDown()
     {
         if (manager == null)
         {
@@ -152,5 +186,5 @@ public class LugNut : MonoBehaviour
             return;
         }
         manager.TryLoosen(this);
-    }
+    }*/
 }
